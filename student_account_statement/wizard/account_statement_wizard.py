@@ -67,7 +67,8 @@ class AccountStatementWizard(models.TransientModel):
             with self.env.cr.savepoint():
                 invoices = self.env['account.move'].search([
                     ('partner_id', '=', partner.id),
-                    ('type', '=', 'out_invoice')
+                    ('type', '=', 'out_invoice'),
+                    ('state','!=','cancel')
                 ], order='invoice_date_due asc')
         except Exception as e:
             print("Error loading invoices:", e)
@@ -76,7 +77,8 @@ class AccountStatementWizard(models.TransientModel):
         try:
             with self.env.cr.savepoint():
                 payments = self.env['account.payment'].search([
-                    ('partner_id', '=', partner.id)
+                    ('partner_id', '=', partner.id),
+                    ('state','!=','cancel')
                 ], order='payment_date asc')
         except Exception as e:
             print("Error loading payments:", e)
@@ -84,7 +86,7 @@ class AccountStatementWizard(models.TransientModel):
         installment_by_year = defaultdict(float)
         try:
             with self.env.cr.savepoint():
-                sale_orders = self.env['sale.order'].search([('partner_id', '=', partner.id)])
+                sale_orders = self.env['sale.order'].search([('partner_id', '=', partner.id),('state','!=','cancel')])
                 for sale in sale_orders:
                     if hasattr(sale, 'sale_installment_line_ids'):
                         for inst in sale.sale_installment_line_ids:
@@ -110,7 +112,7 @@ class AccountStatementWizard(models.TransientModel):
                     inv_year_char = inv_data.get('year')
                     year_str = str(inv_year_char) if inv_year_char else str(inv_date.year if inv_date else '')
 
-                    sale_orders = self.env['sale.order'].search([('name', '=', inv.invoice_origin)])
+                    sale_orders = self.env['sale.order'].search([('name', '=', inv.invoice_origin),('state','!=','cancel')])
                     ledger.append({
                         'date': inv_date,
                         'year': inv.year,
