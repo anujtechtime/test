@@ -69,7 +69,6 @@ class AccountStatementWizard(models.TransientModel):
         def get_year_string(record, date_obj=None):
             if record and 'year' in record._fields and record.year:
                 return record.year.year or ''
-            
             if date_obj:
                 try:
                     year_str = str(date_obj.year)
@@ -78,15 +77,15 @@ class AccountStatementWizard(models.TransientModel):
                         return y.year or ''
                 except Exception:
                     pass
-            
             return str(date_obj.year) if date_obj else ''
 
         # =====================================================
         # FETCH AND MAP DATA
         # =====================================================
         ledger = []
+        counted_sale_orders = set()
 
-        # 1. Fetch Invoices (Posted, Draft, Paid - Everything except Cancelled)
+        # 1. Fetch Invoices
         inv_domain = [('partner_id', '=', partner.id), ('state', '!=', 'cancel')]
         if 'move_type' in self.env['account.move']._fields:
             inv_domain.append(('move_type', '=', 'out_invoice'))
@@ -99,31 +98,21 @@ class AccountStatementWizard(models.TransientModel):
             inv_date = inv.invoice_date or inv.date
             year_str = get_year_string(inv, inv_date)
             
-            # --- FIX: Get installment safely ---
             inst_amt = 0.0
+            origin = (inv.invoice_origin or '').strip()
             
-            # First, check if the invoice has the custom 'installment' tab relation
-            # (This is the tab visible in your screenshot)
-            if 'installment_ids' in inv._fields:
+            if 'installment_ids' in inv._fields and inv.installment_ids:
                 inst_amt = sum(inv.installment_ids.mapped('amount'))
-            elif 'sale_installment_line_ids' in inv._fields:
-                inst_amt = sum(inv.sale_installment_line_ids.mapped('amount_installment'))
-            else:
-                # Fallback: Look up the Sale Order by Source Document (invoice_origin)
-                origin = (inv.invoice_origin or '').strip()
-                if origin:
-                    # Split in case there are multiple SOs
-                    origins = [o.strip() for o in origin.split(',')]
-                    sale_orders = self.env['sale.order'].sudo().search([
-                        ('name', 'in', origins),
-                        ('partner_id', '=', partner.id)
-                    ])
-                    if sale_orders:
-                        inst_amt = sum(sale_orders.mapped('installment_amount'))
-
-            # Debugging log for this specific invoice
-            _logger.info("INV %s | Year: %s | Total: %s | Origin: %s | Installment: %s", 
-                        inv.name, year_str, inv.amount_total, inv.invoice_origin, inst_amt)
+            elif origin:
+                origins = [o.strip() for o in origin.split(',')]
+                sale_orders = self.env['sale.order'].sudo().search([
+                    ('name', 'in', origins),
+                    ('partner_id', '=', partner.id)
+                ])
+                for so in sale_orders:
+                    if so.name not in counted_sale_orders:
+                        inst_amt += getattr(so, 'installment_amount', 0.0) or 0.0
+                        counted_sale_orders.add(so.name)
 
             ledger.append({
                 'date': inv_date,
@@ -159,26 +148,27 @@ class AccountStatementWizard(models.TransientModel):
         for item in ledger:
             grouped_data[item['year']].append(item)
 
-        _logger.info("--- MAPPED LEDGER FOR %s: %d lines across years: %s ---", 
-                    partner.name, len(ledger), list(grouped_data.keys()))
-
         # =====================================================
         # WRITE TO EXCEL
         # =====================================================
         grand_invoice_total = 0.0
         grand_payment_total = 0.0
 
-        years = self.env['year.year'].sudo().search([], order='year')
-        existing_year_names = years.mapped('year')
-        extra_years = [y for y in grouped_data.keys() if y and y not in existing_year_names]
+        # 1. Fetch all valid years as a DICTIONARY: {'2023-2024': record, '2024-2025': record}
+        year_records = {y.year: y for y in self.env['year.year'].sudo().search([]) if y.year}
 
-        # Process standard years
-        for year in years:
-            entries = grouped_data.get(year.year, [])
+        # 2. Combine years from records with years found in the ledger
+        all_years = sorted(
+            set(year_records.keys()) | set(grouped_data.keys()),
+            reverse=True  # Show newest years first (adjust as needed)
+        )
+
+        for year_str in all_years:
+            entries = grouped_data.get(year_str, [])
             if not entries:
                 continue
 
-            sheet.merge_range(row, 0, row, 3, f'السنة الدراسية : {year.year}', title_format)
+            sheet.merge_range(row, 0, row, 3, f'السنة الدراسية : {year_str}', title_format)
             row += 1
 
             sheet.write(row, 0, 'التاريخ', header)
