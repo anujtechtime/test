@@ -97,13 +97,12 @@ class AccountStatementWizard(models.TransientModel):
         _logger.info("--- DEBUG: ALL MOVES FOR %s ---", partner.name)
         for move in all_moves:
             _logger.info("Move: %s | Type: %s | State: %s | Date: %s | Amount: %s", 
-                        move.name, move.move_type, move.state, move.invoice_date, move.amount_total)
+                        move.name, move.type, move.state, move.invoice_date, move.amount_total)
         
         invoices = self.env['account.move'].sudo().search([
             ('partner_id', '=', partner.id),
             ('state', '!=', 'cancel'),
-            ('move_type', '=', 'out_invoice') # Odoo 16+
-            # If Odoo 15, change move_type to type
+            ('type', '=', 'out_invoice') # Odoo 16+
         ], order='invoice_date_due asc')
 
         payments = self.env['account.payment'].sudo().search([
