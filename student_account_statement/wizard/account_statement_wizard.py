@@ -64,126 +64,92 @@ class AccountStatementWizard(models.TransientModel):
         row += 3
 
         # =====================================================
-        # Helper: resolve a year.year *name string* for a record
+        # Helper: Robust Year Resolver
         # =====================================================
-        def _resolve_year_str(rec, dt):
-            try:
-                if rec and 'year' in rec._fields and rec.year:
-                    return rec.year.year or ''
-            except Exception:
-                pass
-                
-            if dt:
+        def get_year_string(record, date_obj=None):
+            if record and 'year' in record._fields and record.year:
+                return record.year.year or ''
+            
+            if date_obj:
                 try:
-                    start_year_str = str(dt.year)
-                    y = self.env['year.year'].search([
-                        ('year', '=like', start_year_str + '%')
-                    ], limit=1)
+                    year_str = str(date_obj.year)
+                    y = self.env['year.year'].search([('year', '=like', year_str + '%')], limit=1)
                     if y:
                         return y.year or ''
-                except Exception as e:
-                    _logger.error("Error resolving year from date %s: %s", dt, e)
-                    
-            return str(dt.year) if dt else ''
+                except Exception:
+                    pass
+            
+            return str(date_obj.year) if date_obj else ''
 
         # =====================================================
-        # FETCH DATA (Expanded & Sudo for DEBUGGING)
-        # =====================================================
-        
-        # DEBUG: Fetch ALL accounting moves for this partner
-        all_moves = self.env['account.move'].sudo().search([
-            ('partner_id', '=', partner.id)
-        ])
-        _logger.info("--- DEBUG: ALL MOVES FOR %s ---", partner.name)
-        for move in all_moves:
-            _logger.info("Move: %s | Type: %s | State: %s | Date: %s | Amount: %s", 
-                        move.name, move.type, move.state, move.invoice_date, move.amount_total)
-        
-        invoices = self.env['account.move'].sudo().search([
-            ('partner_id', '=', partner.id),
-            ('state', '!=', 'cancel'),
-            ('type', '=', 'out_invoice') # Odoo 16+
-        ], order='invoice_date_due asc')
-
-        payments = self.env['account.payment'].sudo().search([
-            ('partner_id', '=', partner.id),
-            ('state', '!=', 'cancel'),
-        ], order='payment_date asc')
-
-        _logger.info("--- DEBUG: INVOICES FOUND: %d | PAYMENTS FOUND: %d ---", len(invoices), len(payments))
-
-        installment_by_year = defaultdict(float)
-        try:
-            with self.env.cr.savepoint():
-                sale_orders = self.env['sale.order'].sudo().search([
-                    ('partner_id', '=', partner.id),
-                    ('state', '!=', 'cancel'),
-                ])
-                for sale in sale_orders:
-                    if hasattr(sale, 'sale_installment_line_ids'):
-                        for inst in sale.sale_installment_line_ids:
-                            amt = getattr(inst, 'amount_installment', 0.0) or 0.0
-                            pdate = getattr(inst, 'payment_date', False)
-                            if amt and pdate:
-                                ystr = _resolve_year_str(sale, pdate)
-                                if ystr:
-                                    installment_by_year[ystr] += amt
-        except Exception as e:
-            _logger.exception("Error loading installments for partner %s: %s", partner.id, e)
-
-        # =====================================================
-        # BUILD LEDGER LINES (year key = STRING)
+        # FETCH AND MAP DATA
         # =====================================================
         ledger = []
 
+        # 1. Fetch Invoices (Posted, Draft, Paid - Everything except Cancelled)
+        inv_domain = [('partner_id', '=', partner.id), ('state', '!=', 'cancel')]
+        if 'move_type' in self.env['account.move']._fields:
+            inv_domain.append(('move_type', '=', 'out_invoice'))
+        else:
+            inv_domain.append(('type', '=', 'out_invoice'))
+            
+        invoices = self.env['account.move'].sudo().search(inv_domain, order='date asc')
+
         for inv in invoices:
-            try:
-                with self.env.cr.savepoint():
-                    inv_data = inv.read(['invoice_date_due', 'amount_total'])[0]
-                    inv_date = inv_data.get('invoice_date_due')
-                    inv_amount = inv_data.get('amount_total', 0.0) or 0.0
+            inv_date = inv.invoice_date or inv.date
+            year_str = get_year_string(inv, inv_date)
+            
+            # --- FIX: Get installment safely ---
+            inst_amt = 0.0
+            
+            # First, check if the invoice has the custom 'installment' tab relation
+            # (This is the tab visible in your screenshot)
+            if 'installment_ids' in inv._fields:
+                inst_amt = sum(inv.installment_ids.mapped('amount'))
+            elif 'sale_installment_line_ids' in inv._fields:
+                inst_amt = sum(inv.sale_installment_line_ids.mapped('amount_installment'))
+            else:
+                # Fallback: Look up the Sale Order by Source Document (invoice_origin)
+                origin = (inv.invoice_origin or '').strip()
+                if origin:
+                    # Split in case there are multiple SOs
+                    origins = [o.strip() for o in origin.split(',')]
+                    sale_orders = self.env['sale.order'].sudo().search([
+                        ('name', 'in', origins),
+                        ('partner_id', '=', partner.id)
+                    ])
+                    if sale_orders:
+                        inst_amt = sum(sale_orders.mapped('installment_amount'))
 
-                    year_str = _resolve_year_str(inv, inv_date)
+            # Debugging log for this specific invoice
+            _logger.info("INV %s | Year: %s | Total: %s | Origin: %s | Installment: %s", 
+                        inv.name, year_str, inv.amount_total, inv.invoice_origin, inst_amt)
 
-                    origins = [o.strip() for o in (inv.invoice_origin or '').split(',') if o.strip()]
-                    sale_orders = self.env['sale.order'].sudo()
-                    if origins:
-                        sale_orders = self.env['sale.order'].sudo().search([
-                            ('name', 'in', origins),
-                            ('state', '!=', 'cancel'),
-                        ])
-                    installment_amount = sum(sale_orders.mapped('installment_amount')) if sale_orders else 0.0
+            ledger.append({
+                'date': inv_date,
+                'year': year_str,
+                'invoice': inv.amount_total,
+                'payment': 0.0,
+                'installment_amount': inst_amt,
+            })
 
-                    ledger.append({
-                        'date': inv_date,
-                        'year': year_str,  # STRING key
-                        'invoice': inv_amount,
-                        'payment': 0.0,
-                        'installment_amount': installment_amount,
-                    })
-            except Exception as e:
-                _logger.exception("Error processing invoice %s: %s", inv.id, e)
-                continue
+        # 2. Fetch Payments
+        payments = self.env['account.payment'].sudo().search([
+            ('partner_id', '=', partner.id),
+            ('state', '!=', 'cancel')
+        ], order='payment_date asc')
 
         for pay in payments:
-            try:
-                with self.env.cr.savepoint():
-                    pay_data = pay.read(['payment_date', 'amount'])[0]
-                    pay_date = pay_data.get('payment_date')
-                    pay_amount = pay_data.get('amount', 0.0) or 0.0
-
-                    year_str = _resolve_year_str(pay, pay_date)
-
-                    ledger.append({
-                        'date': pay_date,
-                        'year': year_str,  # STRING key
-                        'invoice': 0.0,
-                        'payment': pay_amount,
-                        'installment_amount': 0.0,
-                    })
-            except Exception as e:
-                _logger.exception("Error processing payment %s: %s", pay.id, e)
-                continue
+            pay_date = pay.payment_date or pay.date
+            year_str = get_year_string(pay, pay_date)
+            
+            ledger.append({
+                'date': pay_date,
+                'year': year_str,
+                'invoice': 0.0,
+                'payment': pay.amount,
+                'installment_amount': 0.0,
+            })
 
         # Sort lines by date ascending
         ledger.sort(key=lambda x: x['date'] or fields.Date.today())
@@ -193,8 +159,8 @@ class AccountStatementWizard(models.TransientModel):
         for item in ledger:
             grouped_data[item['year']].append(item)
 
-        _logger.info("Student: %s | invoices=%d payments=%d ledger=%d grouped_years=%s",
-                    partner.name, len(invoices), len(payments), len(ledger), list(grouped_data.keys()))
+        _logger.info("--- MAPPED LEDGER FOR %s: %d lines across years: %s ---", 
+                    partner.name, len(ledger), list(grouped_data.keys()))
 
         # =====================================================
         # WRITE TO EXCEL
@@ -203,7 +169,10 @@ class AccountStatementWizard(models.TransientModel):
         grand_payment_total = 0.0
 
         years = self.env['year.year'].sudo().search([], order='year')
+        existing_year_names = years.mapped('year')
+        extra_years = [y for y in grouped_data.keys() if y and y not in existing_year_names]
 
+        # Process standard years
         for year in years:
             entries = grouped_data.get(year.year, [])
             if not entries:
@@ -221,11 +190,15 @@ class AccountStatementWizard(models.TransientModel):
             year_invoice_total = 0.0
             year_payment_total = 0.0
             current_balance = 0.0
+            year_installment_total = 0.0
 
             for item in entries:
                 inv_amt = item['invoice']
                 pay_amt = item['payment']
+                inst_amt = item['installment_amount']
+                
                 current_balance += (inv_amt - pay_amt)
+                year_installment_total += inst_amt
 
                 date_str = item['date'].strftime('%Y-%m-%d') if item['date'] else ''
                 sheet.write(row, 0, date_str, normal)
@@ -237,15 +210,14 @@ class AccountStatementWizard(models.TransientModel):
                 year_invoice_total += inv_amt
                 year_payment_total += pay_amt
 
-            # Year Totals (المجموع)
+            # Year Totals
             sheet.write(row, 0, 'المجموع', header)
             sheet.write(row, 1, year_invoice_total, header)
             sheet.write(row, 2, year_payment_total, header)
             sheet.write(row, 3, current_balance, header)
             row += 1
 
-            # Total Installment for this year (القسط الكلي)
-            year_installment_total = installment_by_year.get(year.year, 0.0)
+            # Total Installment
             sheet.write(row, 0, 'القسط الكلي', header)
             sheet.write(row, 1, year_installment_total, header)
             sheet.write(row, 2, '', header)
@@ -255,9 +227,7 @@ class AccountStatementWizard(models.TransientModel):
             grand_invoice_total += year_invoice_total
             grand_payment_total += year_payment_total
 
-        # =====================================================
-        # GRAND BALANCE (outside the loop)
-        # =====================================================
+        # Grand Balance
         final_balance = grand_invoice_total - grand_payment_total
         sheet.write(row, 0, 'الرصيد النهائي (Balance)', header)
         sheet.write(row, 1, final_balance, header)
@@ -265,7 +235,7 @@ class AccountStatementWizard(models.TransientModel):
         workbook.close()
         output.seek(0)
 
-        # Save file into wizard fields
+        # Save file
         try:
             with self.env.cr.savepoint():
                 self.file_name = 'Account_Statement.xlsx'
