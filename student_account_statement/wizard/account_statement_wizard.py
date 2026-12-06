@@ -4,7 +4,13 @@ import xlsxwriter
 
 from odoo import models, fields
 from collections import defaultdict
+
+
+from odoo import fields, _
+
 import logging
+
+
 
 _logger = logging.getLogger(__name__)
 
@@ -24,6 +30,7 @@ class AccountStatementWizard(models.TransientModel):
     def action_print_report(self):
         return self.env.ref('student_account_statement.action_report_account_statement').report_action(self)
 
+    
     def action_export_excel(self):
         self.ensure_one()
 
@@ -64,25 +71,29 @@ class AccountStatementWizard(models.TransientModel):
 
         # =====================================================
         # Helper: resolve a year.year *name string* for a record
-        # (uses the record's year field, or the record date)
         # =====================================================
         def _resolve_year_str(rec, dt):
+            # 1. If record has a 'year' relational field and it's set, use it
             try:
                 if rec and 'year' in rec._fields and rec.year:
                     return rec.year.year or ''
             except Exception:
                 pass
+                
+            # 2. Otherwise, try to find a year.year record that matches the date's year
             if dt:
                 try:
+                    # We only have the 'year' string (e.g., '2022-2023'), so we match the start year
+                    start_year_str = str(dt.year)
                     y = self.env['year.year'].search([
-                        ('date_start', '<=', dt),
-                        ('date_end', '>=', dt),
+                        ('year', '=like', start_year_str + '%')
                     ], limit=1)
                     if y:
                         return y.year or ''
-                except Exception:
-                    pass
-            # last fallback: calendar year as string
+                except Exception as e:
+                    _logger.error("Error resolving year from date %s: %s", dt, e)
+                    
+            # 3. Last fallback: calendar year as string
             return str(dt.year) if dt else ''
 
         # =====================================================
@@ -122,7 +133,6 @@ class AccountStatementWizard(models.TransientModel):
                 ])
                 for sale in sale_orders:
                     if hasattr(sale, 'sale_installment_line_ids'):
-                        # year string from sale (fallback to installment date)
                         for inst in sale.sale_installment_line_ids:
                             amt = getattr(inst, 'amount_installment', 0.0) or 0.0
                             pdate = getattr(inst, 'payment_date', False)
@@ -134,7 +144,7 @@ class AccountStatementWizard(models.TransientModel):
             _logger.exception("Error loading installments for partner %s: %s", partner.id, e)
 
         # =====================================================
-        # BUILD LEDGER LINES  (year key = STRING)
+        # BUILD LEDGER LINES (year key = STRING)
         # =====================================================
         ledger = []
 
@@ -158,15 +168,13 @@ class AccountStatementWizard(models.TransientModel):
 
                     ledger.append({
                         'date': inv_date,
-                        'year': year_str,          # STRING key
+                        'year': year_str,  # STRING key
                         'invoice': inv_amount,
                         'payment': 0.0,
                         'installment_amount': installment_amount,
                     })
-                    _logger.info(
-                        "Processed Invoice: %s, Date: %s, Amount: %s, Year: %s",
-                        inv.id, inv_date, inv_amount, year_str,
-                    )
+                    _logger.info("Processed Invoice: %s, Date: %s, Amount: %s, Year: %s",
+                                inv.id, inv_date, inv_amount, year_str)
             except Exception as e:
                 _logger.exception("Error processing invoice %s: %s", inv.id, e)
                 continue
@@ -182,15 +190,13 @@ class AccountStatementWizard(models.TransientModel):
 
                     ledger.append({
                         'date': pay_date,
-                        'year': year_str,          # STRING key
+                        'year': year_str,  # STRING key
                         'invoice': 0.0,
                         'payment': pay_amount,
                         'installment_amount': 0.0,
                     })
-                    _logger.info(
-                        "Processed Payment: %s, Date: %s, Amount: %s, Year: %s",
-                        pay.id, pay_date, pay_amount, year_str,
-                    )
+                    _logger.info("Processed Payment: %s, Date: %s, Amount: %s, Year: %s",
+                                pay.id, pay_date, pay_amount, year_str)
             except Exception as e:
                 _logger.exception("Error processing payment %s: %s", pay.id, e)
                 continue
@@ -204,8 +210,7 @@ class AccountStatementWizard(models.TransientModel):
             grouped_data[item['year']].append(item)
 
         _logger.info("Student: %s | invoices=%d payments=%d ledger=%d grouped_years=%s",
-                    partner.name, len(invoices), len(payments), len(ledger),
-                    list(grouped_data.keys()))
+                    partner.name, len(invoices), len(payments), len(ledger), list(grouped_data.keys()))
 
         # =====================================================
         # WRITE TO EXCEL
@@ -216,7 +221,7 @@ class AccountStatementWizard(models.TransientModel):
         years = self.env['year.year'].search([], order='year')
 
         for year in years:
-            entries = grouped_data.get(year.year, [])   # <-- STRING lookup
+            entries = grouped_data.get(year.year, [])  # STRING lookup
             if not entries:
                 continue
 
@@ -269,7 +274,7 @@ class AccountStatementWizard(models.TransientModel):
             grand_payment_total += year_payment_total
 
         # =====================================================
-        # GRAND BALANCE  (outside the loop)
+        # GRAND BALANCE (outside the loop)
         # =====================================================
         final_balance = grand_invoice_total - grand_payment_total
         sheet.write(row, 0, 'الرصيد النهائي (Balance)', header)
