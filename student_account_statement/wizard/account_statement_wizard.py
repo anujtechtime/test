@@ -4,13 +4,7 @@ import xlsxwriter
 
 from odoo import models, fields
 from collections import defaultdict
-
-
-from odoo import fields, _
-
 import logging
-
-
 
 _logger = logging.getLogger(__name__)
 
@@ -30,7 +24,7 @@ class AccountStatementWizard(models.TransientModel):
     def action_print_report(self):
         return self.env.ref('student_account_statement.action_report_account_statement').report_action(self)
 
-    
+
     def action_export_excel(self):
         self.ensure_one()
 
@@ -73,17 +67,14 @@ class AccountStatementWizard(models.TransientModel):
         # Helper: resolve a year.year *name string* for a record
         # =====================================================
         def _resolve_year_str(rec, dt):
-            # 1. If record has a 'year' relational field and it's set, use it
             try:
                 if rec and 'year' in rec._fields and rec.year:
                     return rec.year.year or ''
             except Exception:
                 pass
                 
-            # 2. Otherwise, try to find a year.year record that matches the date's year
             if dt:
                 try:
-                    # We only have the 'year' string (e.g., '2022-2023'), so we match the start year
                     start_year_str = str(dt.year)
                     y = self.env['year.year'].search([
                         ('year', '=like', start_year_str + '%')
@@ -93,41 +84,39 @@ class AccountStatementWizard(models.TransientModel):
                 except Exception as e:
                     _logger.error("Error resolving year from date %s: %s", dt, e)
                     
-            # 3. Last fallback: calendar year as string
             return str(dt.year) if dt else ''
 
         # =====================================================
-        # FETCH DATA
+        # FETCH DATA (Expanded & Sudo for DEBUGGING)
         # =====================================================
-        invoices = self.env['account.move']
-        try:
-            with self.env.cr.savepoint():
-                inv_domain = [('partner_id', '=', partner.id), ('state', '!=', 'cancel')]
-                # Odoo 16+: move_type; older: type
-                if 'move_type' in self.env['account.move']._fields:
-                    inv_domain.append(('move_type', '=', 'out_invoice'))
-                else:
-                    inv_domain.append(('type', '=', 'out_invoice'))
-                invoices = self.env['account.move'].search(
-                    inv_domain, order='invoice_date_due asc'
-                )
-        except Exception as e:
-            _logger.exception("Error loading invoices for partner %s: %s", partner.id, e)
+        
+        # DEBUG: Fetch ALL accounting moves for this partner
+        all_moves = self.env['account.move'].sudo().search([
+            ('partner_id', '=', partner.id)
+        ])
+        _logger.info("--- DEBUG: ALL MOVES FOR %s ---", partner.name)
+        for move in all_moves:
+            _logger.info("Move: %s | Type: %s | State: %s | Date: %s | Amount: %s", 
+                        move.name, move.move_type, move.state, move.invoice_date, move.amount_total)
+        
+        invoices = self.env['account.move'].sudo().search([
+            ('partner_id', '=', partner.id),
+            ('state', '!=', 'cancel'),
+            ('move_type', '=', 'out_invoice') # Odoo 16+
+            # If Odoo 15, change move_type to type
+        ], order='invoice_date_due asc')
 
-        payments = self.env['account.payment']
-        try:
-            with self.env.cr.savepoint():
-                payments = self.env['account.payment'].search([
-                    ('partner_id', '=', partner.id),
-                    ('state', '!=', 'cancel'),
-                ], order='payment_date asc')
-        except Exception as e:
-            _logger.exception("Error loading payments for partner %s: %s", partner.id, e)
+        payments = self.env['account.payment'].sudo().search([
+            ('partner_id', '=', partner.id),
+            ('state', '!=', 'cancel'),
+        ], order='payment_date asc')
+
+        _logger.info("--- DEBUG: INVOICES FOUND: %d | PAYMENTS FOUND: %d ---", len(invoices), len(payments))
 
         installment_by_year = defaultdict(float)
         try:
             with self.env.cr.savepoint():
-                sale_orders = self.env['sale.order'].search([
+                sale_orders = self.env['sale.order'].sudo().search([
                     ('partner_id', '=', partner.id),
                     ('state', '!=', 'cancel'),
                 ])
@@ -158,9 +147,9 @@ class AccountStatementWizard(models.TransientModel):
                     year_str = _resolve_year_str(inv, inv_date)
 
                     origins = [o.strip() for o in (inv.invoice_origin or '').split(',') if o.strip()]
-                    sale_orders = self.env['sale.order']
+                    sale_orders = self.env['sale.order'].sudo()
                     if origins:
-                        sale_orders = self.env['sale.order'].search([
+                        sale_orders = self.env['sale.order'].sudo().search([
                             ('name', 'in', origins),
                             ('state', '!=', 'cancel'),
                         ])
@@ -173,8 +162,6 @@ class AccountStatementWizard(models.TransientModel):
                         'payment': 0.0,
                         'installment_amount': installment_amount,
                     })
-                    _logger.info("Processed Invoice: %s, Date: %s, Amount: %s, Year: %s",
-                                inv.id, inv_date, inv_amount, year_str)
             except Exception as e:
                 _logger.exception("Error processing invoice %s: %s", inv.id, e)
                 continue
@@ -195,8 +182,6 @@ class AccountStatementWizard(models.TransientModel):
                         'payment': pay_amount,
                         'installment_amount': 0.0,
                     })
-                    _logger.info("Processed Payment: %s, Date: %s, Amount: %s, Year: %s",
-                                pay.id, pay_date, pay_amount, year_str)
             except Exception as e:
                 _logger.exception("Error processing payment %s: %s", pay.id, e)
                 continue
@@ -218,14 +203,12 @@ class AccountStatementWizard(models.TransientModel):
         grand_invoice_total = 0.0
         grand_payment_total = 0.0
 
-        years = self.env['year.year'].search([], order='year')
+        years = self.env['year.year'].sudo().search([], order='year')
 
         for year in years:
-            entries = grouped_data.get(year.year, [])  # STRING lookup
+            entries = grouped_data.get(year.year, [])
             if not entries:
                 continue
-
-            _logger.info("Writing data for Year: %s, Entries: %d", year.year, len(entries))
 
             sheet.merge_range(row, 0, row, 3, f'السنة الدراسية : {year.year}', title_format)
             row += 1
