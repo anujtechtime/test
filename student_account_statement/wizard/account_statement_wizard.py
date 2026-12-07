@@ -125,7 +125,7 @@ class AccountStatementWizard(models.TransientModel):
         # 2. Fetch Payments
         payments = self.env['account.payment'].sudo().search([
             ('partner_id', '=', partner.id),
-            ('state', '!=', 'cancel')
+            ('state', '!=', 'cancelled')
         ], order='payment_date asc')
 
         for pay in payments:
