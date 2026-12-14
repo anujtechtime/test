@@ -1,7 +1,12 @@
 import os
 import json
+import re
 from odoo import models, api, _
 from odoo.exceptions import UserError
+
+# Odoo session files are hex-named (sha1) with no extension, e.g.
+#   'b1a2c3...' (40-42 chars). This keeps us from touching other files.
+_SESSION_FILE_RE = re.compile(r'^[0-9a-f]{32,64}$')
 
 
 class ResUsers(models.Model):
@@ -29,7 +34,6 @@ class ResUsers(models.Model):
         if not uids:
             raise UserError(_('No users selected.'))
 
-        # Safety: never let admin log themselves out silently here
         if self.env.uid in uids:
             uids = [u for u in uids if u != self.env.uid]
             if not uids:
@@ -60,12 +64,13 @@ class ResUsers(models.Model):
 
         for root, _dirs, files in os.walk(session_dir):
             for fname in files:
+                # Only consider actual session files (hex name, no extension)
+                if not _SESSION_FILE_RE.match(fname):
+                    continue
+
                 filepath = os.path.join(root, fname)
-                try:
-                    with open(filepath, 'r') as f:
-                        data = json.load(f)
-                except (json.JSONDecodeError, OSError, IOError):
-                    # Not a session file / unreadable -> skip
+                data = self._safe_read_session(filepath)
+                if data is None:
                     continue
 
                 if data.get('uid') in target_uids:
@@ -78,9 +83,31 @@ class ResUsers(models.Model):
         return deleted
 
     @api.model
+    def _safe_read_session(self, filepath):
+        """Read a session file without ever raising on bad/binary content.
+        Returns dict or None."""
+        try:
+            with open(filepath, 'rb') as f:      # binary mode -> no decode error
+                raw = f.read()
+        except OSError:
+            return None
+
+        # Some stores write JSON as text; some may serialize differently.
+        try:
+            decoded = raw.decode('utf-8')
+        except UnicodeDecodeError:
+            return None                          # binary -> not a JSON session
+
+        try:
+            data = json.loads(decoded)
+        except (ValueError, TypeError):
+            return None                          # not JSON -> skip
+
+        return data if isinstance(data, dict) else None
+
+    @api.model
     def _get_session_store_path(self):
         """Return the directory Odoo uses as the filesystem session store."""
-        # 1) Live HTTP session store (most reliable)
         try:
             from odoo.http import root
             store = root.session_store
@@ -89,7 +116,6 @@ class ResUsers(models.Model):
         except Exception:
             pass
 
-        # 2) Fallback to config / default location
         try:
             from odoo.tools import config
             return config.get('session_dir') or os.path.expanduser(
