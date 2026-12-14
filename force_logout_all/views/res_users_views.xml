@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_users_form_force_logout_all" model="ir.ui.view">
+        <field name="name">res.users.form.force.logout.all</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_force_logout_all_users"
+                        string="Force Logout ALL Users"
+                        type="object"
+                        class="btn-danger"
+                        confirm="This will log out EVERY user (including other admins). Continue?"
+                        groups="base.group_system"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
