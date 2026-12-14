@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="view_users_form_force_logout_all" model="ir.ui.view">
-        <field name="name">res.users.form.force.logout.all</field>
+
+    <!-- 1. Button on user form header -->
+    <record id="view_users_form_force_logout" model="ir.ui.view">
+        <field name="name">res.users.form.force.logout</field>
         <field name="model">res.users</field>
         <field name="inherit_id" ref="base.view_users_form"/>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
-                <button name="action_force_logout_all_users"
-                        string="Force Logout ALL Users"
+                <button name="action_force_logout_sessions"
+                        string="Force Logout Sessions"
                         type="object"
                         class="btn-danger"
-                        confirm="This will log out EVERY user (including other admins). Continue?"
+                        confirm="Force logout ALL active sessions of this user?"
                         groups="base.group_system"/>
             </xpath>
         </field>
     </record>
+
+    <!-- 2. Multi-select action on user list view -->
+    <record id="action_force_logout_sessions_multi" model="ir.actions.server">
+        <field name="name">Force Logout Selected Users</field>
+        <field name="model_id" ref="base.model_res_users"/>
+        <field name="binding_model_id" ref="base.model_res_users"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">
+if records:
+    action = records.action_force_logout_sessions_multi()
+else:
+    raise UserError(_("Please select at least one user."))
+        </field>
+    </record>
+
 </odoo>

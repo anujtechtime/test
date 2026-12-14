@@ -1,65 +1,86 @@
 import os
 import json
-from odoo import models, fields, api, _
+from odoo import models, api, _
 from odoo.exceptions import UserError
 
 
 class ResUsers(models.Model):
     _inherit = 'res.users'
 
-    def action_force_logout_all_users(self):
-        """Delete ALL session files -> force logout every user."""
-        self.ensure_one()
+    # ---------- Public actions ----------
 
+    def action_force_logout_sessions(self):
+        """Form button: force logout the current record's sessions."""
+        self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise UserError(_('Only system administrators can force logout all users.'))
+            raise UserError(_('Only system administrators can force logout sessions.'))
+        deleted = self._force_logout_sessions_for_users([self.id])
+        return self._notify(
+            _('Sessions Cleared'),
+            _('Removed %d session(s) for user "%s".') % (deleted, self.name),
+        )
+
+    def action_force_logout_sessions_multi(self):
+        """List-view action: force logout all selected users."""
+        if not self.env.user.has_group('base.group_system'):
+            raise UserError(_('Only system administrators can force logout sessions.'))
+
+        uids = self.ids
+        if not uids:
+            raise UserError(_('No users selected.'))
+
+        # Safety: never let admin log themselves out silently here
+        if self.env.uid in uids:
+            uids = [u for u in uids if u != self.env.uid]
+            if not uids:
+                raise UserError(_('You cannot force-logout only yourself from the list view.'))
+
+        deleted = self._force_logout_sessions_for_users(uids)
+        names = ', '.join(self.browse(uids).mapped('name'))
+        return self._notify(
+            _('Sessions Cleared'),
+            _('Removed %d session(s) for: %s.') % (deleted, names),
+        )
+
+    # ---------- Core logic ----------
+
+    @api.model
+    def _force_logout_sessions_for_users(self, uids):
+        """Delete every session file belonging to the given user ids.
+        Returns the number of deleted session files."""
+        if not uids:
+            return 0
 
         session_dir = self._get_session_store_path()
         if not session_dir or not os.path.isdir(session_dir):
             raise UserError(_('Session store path not found: %s') % session_dir)
 
+        target_uids = set(uids)
         deleted = 0
-        kept_own = 0
-        current_sid = getattr(self.env.context, 'session_id', None)
-        # Fallback: get current session sid from request if available
-        if not current_sid:
-            try:
-                from odoo.http import request
-                if request and hasattr(request, 'session'):
-                    current_sid = request.session.sid
-            except Exception:
-                current_sid = None
 
-        for root, dirs, files in os.walk(session_dir):
+        for root, _dirs, files in os.walk(session_dir):
             for fname in files:
                 filepath = os.path.join(root, fname)
-                # Keep the admin's own session so they don't get kicked out
-                if current_sid and fname == current_sid:
-                    kept_own += 1
-                    continue
                 try:
-                    os.unlink(filepath)
-                    deleted += 1
-                except OSError:
+                    with open(filepath, 'r') as f:
+                        data = json.load(f)
+                except (json.JSONDecodeError, OSError, IOError):
+                    # Not a session file / unreadable -> skip
                     continue
 
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'title': _('All Sessions Cleared'),
-                'message': _(
-                    'Deleted %d session file(s) for all users. '
-                    'Kept %d session(s) for the current administrator.'
-                ) % (deleted, kept_own),
-                'type': 'success',
-                'sticky': False,
-            }
-        }
+                if data.get('uid') in target_uids:
+                    try:
+                        os.unlink(filepath)
+                        deleted += 1
+                    except OSError:
+                        continue
 
+        return deleted
+
+    @api.model
     def _get_session_store_path(self):
-        """Return the directory Odoo is using as session store."""
-        # 1) Try the live HTTP session store object
+        """Return the directory Odoo uses as the filesystem session store."""
+        # 1) Live HTTP session store (most reliable)
         try:
             from odoo.http import root
             store = root.session_store
@@ -68,7 +89,7 @@ class ResUsers(models.Model):
         except Exception:
             pass
 
-        # 2) Fall back to config
+        # 2) Fallback to config / default location
         try:
             from odoo.tools import config
             return config.get('session_dir') or os.path.expanduser(
@@ -76,3 +97,18 @@ class ResUsers(models.Model):
             )
         except Exception:
             return None
+
+    # ---------- Helpers ----------
+
+    @api.model
+    def _notify(self, title, message, ntype='success'):
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': title,
+                'message': message,
+                'type': ntype,
+                'sticky': False,
+            },
+        }
