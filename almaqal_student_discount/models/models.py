@@ -228,6 +228,8 @@ class ResPrtner(models.Model):
 
             installmet_datsstd = result.env["installment.details"].search([('college' , '=', result.college.id),("level","=",'leve1'),("Subject","=",result.Subject),('department','=',result.department.id),('Student','=',student_id),('percentage_from','<=',result.partner_id.final_result),('percentage_to','>=',result.partner_id.final_result)])
             _logger.info("installmet_datsstd33333333333333@@@@@@@@@@%s" %installmet_datsstd)
+            if not installmet_datsstd:
+                raise ValidationError("No installment details found for the student with the given criteria. Please check the installment details configuration.")
             for years in installmet_datsstd:
                 if years.year.year[-4:] == result.partner_id.year_of_acceptance_1.name[-4:]:
                     _logger.info("years.year.year[-4:]@@@@@@@@@@%s" %years.year.year[-4:])
