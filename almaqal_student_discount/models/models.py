@@ -256,6 +256,10 @@ class ResPrtner(models.Model):
             for i in instamm_ment_details.sale_installment_line_ids:
                 _logger.info("iiiiiiiiiiiiiiiiiii@@@@@@@@@@ %s" %i)
                 _logger.info("result@@@@@@@@@@ %s" %result)
+                _logger.info("Installment ID: %s", i.id)
+
+                for field_name, field_value in i.read()[0].items():
+                    _logger.info("%s = %s", field_name, field_value)
                 # _logger.info("i.number@@@@@@@@@@ %s" %i.number)
                 _logger.info("i.payment_date@@@@@@@@@@ %s" %i.payment_date)
                 installment = result.sale_installment_line_ids.create({
