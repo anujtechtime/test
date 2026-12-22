@@ -255,6 +255,9 @@ class ResPrtner(models.Model):
             result.installment_amount = instamm_ment_details.installment
             for i in instamm_ment_details.sale_installment_line_ids:
                 _logger.info("iiiiiiiiiiiiiiiiiii@@@@@@@@@@ %s" %i)
+                _logger.info("result@@@@@@@@@@ %s" %result)
+                _logger.info("i.number@@@@@@@@@@ %s" %i.number)
+                _logger.info("i.payment_date@@@@@@@@@@ %s" %i.payment_date)
                 installment = result.sale_installment_line_ids.create({
                     'number' : i.number,
                     'payment_date' : i.payment_date,
