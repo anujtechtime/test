@@ -262,6 +262,7 @@ class ResPrtner(models.Model):
                     'description': 'Installment Payment',
                     'sale_installment_id' : result.id,
                     })
+                _logger.info("installmentinstallment@@@@@@@@@@ %s" %installment)
         result.second_payment_date = datetime.today().date()
         order_line = result.env['sale.order.line'].create({
             'product_id': 1,
