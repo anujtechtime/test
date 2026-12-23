@@ -133,7 +133,7 @@ class AccountStatementWizard(models.TransientModel):
         else:
             inv_domain.append(('type', '=', 'out_invoice'))
 
-        invoices = self.env['account.move'].sudo().search(inv_domain, order='date asc')
+        invoices = self.env['account.move'].sudo().search(inv_domain, order='date asc, id asc')
 
         for inv in invoices:
             inv_date = inv.invoice_date or inv.date
