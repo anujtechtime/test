@@ -1010,6 +1010,13 @@ class ContractmDateAccount(models.Model):
     basic_salary_one = fields.Float("Basic Salary")
     compensation_one = fields.Float("Compensation")
 
+
+    trust_deposits = fields.Float(
+        string='Trust Deposits (الأمانات)',
+        default=0.00,
+        help='Amount deducted from net salary each payroll cycle as long as it is non-zero.'
+    )
+
     # result = 0
     # if inputs.deductiondays and inputs.deductiondays.amount:
     #  result = contract.compensation1 - (contract.wage / 30 * inputs.deductiondays.amount)
