@@ -16,35 +16,19 @@ class ResUsers(models.Model):
 
     def action_force_logout_sessions(self):
         """Form button: force logout the current record's sessions."""
-        self.ensure_one()
-        if not self.env.user.has_group('base.group_system'):
-            raise UserError(_('Only system administrators can force logout sessions.'))
-        deleted = self._force_logout_sessions_for_users([self.id])
-        return self._notify(
-            _('Sessions Cleared'),
-            _('Removed %d session(s) for user "%s".') % (deleted, self.name),
-        )
+        return {
+            'type': 'ir.actions.act_url',
+            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_all',   # or dynamically concatenated from fields
+            'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
+        }
 
     def action_force_logout_sessions_multi(self):
-        """List-view action: force logout all selected users."""
-        if not self.env.user.has_group('base.group_system'):
-            raise UserError(_('Only system administrators can force logout sessions.'))
-
-        uids = self.ids
-        if not uids:
-            raise UserError(_('No users selected.'))
-
-        if self.env.uid in uids:
-            uids = [u for u in uids if u != self.env.uid]
-            if not uids:
-                raise UserError(_('You cannot force-logout only yourself from the list view.'))
-
-        deleted = self._force_logout_sessions_for_users(uids)
-        names = ', '.join(self.browse(uids).mapped('name'))
-        return self._notify(
-            _('Sessions Cleared'),
-            _('Removed %d session(s) for: %s.') % (deleted, names),
-        )
+        """Form button: force logout the current record's sessions."""
+        return {
+            'type': 'ir.actions.act_url',
+            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_all',   # or dynamically concatenated from fields
+            'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
+        }
 
     # ---------- Core logic ----------
 
