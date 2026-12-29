@@ -887,7 +887,7 @@ class techtime_payroll_excel(models.Model):
         worksheet.write(call, 13, 'استقطاعات جامعة البصرة ل I2', header_bold) #BASDED
         worksheet.write(call, 14, 'مجموع الاستقطاعات', header_bold) #total deduction
 
-        worksheet.write(call, 15, 'م.تنفيذ البصره', header_bold) #total deduction
+        worksheet.write(call, 15, 'الامانات', header_bold) #total deduction
         worksheet.write(call, 16, 'استقطاع ايراد سلف', header_bold) #total deduction
 
         worksheet.write(call, 17, 'صافي الراتب', header_bold) # Net Salary
@@ -1944,7 +1944,7 @@ class techtime_payroll_excel(models.Model):
                 
                 worksheet.write(call, 14, 'استقطاع التقاعد', header_bold) #REDED
                 worksheet.write(call, 15, 'جامعة البصرة', header_bold) #BASDED
-                worksheet.write(call, 16, 'م.تنفيذ البصره', header_bold) #total deduction
+                worksheet.write(call, 16, 'الامانات', header_bold) #total deduction
                 worksheet.write(call, 17, 'استقطاع ايراد سلف', header_bold) #total deduction
 
                 worksheet.write(call, 18, 'م.الاستقطاعات', header_bold) #total deduction
