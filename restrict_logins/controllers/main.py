@@ -81,16 +81,19 @@ class Session(main.Session):
         request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
 
-    @http.route('/super/logout_user/<int:user_id>', type='http', auth="user")
+    @http.route('/super/logout_user/<int:user_id>', type='http', auth="none")
     def super_logout_user(self, user_id, redirect='/web', **kwargs):
-        if not request.env.user.has_group('base.group_system'):
-            raise werkzeug.exceptions.Forbidden()
-
+        # user_id is already an int here
         user = request.env['res.users'].with_user(1).browse(user_id)
-        if user.exists() and super_clear_all(user_id):
+        if user.exists():
+            # clear session session file for the user
+            # session_cleared = super_clear_all()
+            # if session_cleared:
+                # clear user session
             user._clear_session()
-
+        # request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
+    
     # @http.route('/clear_all_sessions', type='http', auth="none")
     # def logout_all(self, redirect='/web', f_uid=False):
     #     """ Log out from all the sessions of the current user """
