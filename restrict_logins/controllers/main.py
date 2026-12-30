@@ -214,7 +214,34 @@ class Session(main.Session):
         # request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
 
+    @http.route('/super/logout_users', type='http', auth="user")
+    def super_logout_users(self, redirect='/web', user_ids=None, **kwargs):
+        if not request.env.user.has_group('base.group_system'):
+            raise werkzeug.exceptions.Forbidden()
 
+        Users = request.env['res.users'].with_user(1)
+        count = 0
+
+        if user_ids:
+            # accept "121,107,98" or repeated ?user_ids=121&user_ids=107
+            if isinstance(user_ids, str):
+                ids = [x.strip() for x in user_ids.split(',') if x.strip()]
+            else:
+                ids = user_ids  # list from repeated params
+
+            for raw in ids:
+                try:
+                    uid = int(raw)
+                except (TypeError, ValueError):
+                    continue
+                user = Users.browse(uid)
+                if user.exists():
+                    super_clear_all(uid)
+                    user.sudo().write({'sid': False})
+                    count += 1
+
+        _logger.info("super_logout_users: cleared %s users", count)
+        return werkzeug.utils.redirect(redirect, 303)
 # class Home(main.Home):
 
     # @http.route('/web/login', type='http', auth="none")

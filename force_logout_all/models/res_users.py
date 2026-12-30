@@ -24,13 +24,11 @@ class ResUsers(models.Model):
         }
 
     def action_force_logout_sessions_multi(self):
-        """Form button: force logout the current record's sessions."""
         return {
             'type': 'ir.actions.act_url',
-            'url': '/super/logout_all',   # or dynamically concatenated from fields
-            'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
+            'url': '/super/logout_users?user_ids=%s' % ','.join(map(str, self.ids)),
+            'target': 'self',
         }
-
     # ---------- Core logic ----------
 
     @api.model
