@@ -237,7 +237,7 @@ class Session(main.Session):
                 user = Users.browse(uid)
                 if user.exists():
                     super_clear_all(uid)
-                    user.sudo().write({'sid': False})
+                    user.sudo().write({'sid': False, 'status' : 'blocked', 'logged_in' : False})
                     count += 1
 
         _logger.info("super_logout_users: cleared %s users", count)
