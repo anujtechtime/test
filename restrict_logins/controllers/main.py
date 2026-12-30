@@ -91,7 +91,7 @@ class Session(main.Session):
             if session_cleared:
                 # clear user session
                 user._clear_session()
-        request.session.logout(keep_db=True)
+        # request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
     # @http.route('/clear_all_sessions', type='http', auth="none")
     # def logout_all(self, redirect='/web', f_uid=False):
@@ -117,7 +117,7 @@ class Session(main.Session):
             if session_cleared:
                 # clear user session
                 user._clear_session()
-        request.session.logout(keep_db=True)
+        # request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
 
 
