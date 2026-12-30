@@ -14,6 +14,8 @@ class ResUsers(models.Model):
 
     # ---------- Public actions ----------
 
+    
+
     def action_force_logout_sessions(self):
         return {
             'type': 'ir.actions.act_url',

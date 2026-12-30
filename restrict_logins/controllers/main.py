@@ -43,6 +43,16 @@ from odoo.service import security
 from odoo.tools.translate import _
 
 
+import os
+import logging
+import odoo
+import werkzeug
+from werkzeug.contrib.sessions import FilesystemSessionStore
+
+_logger = logging.getLogger(__name__)
+
+
+
 def clear_session_history(u_sid, f_uid=False):
     """ Clear all the user session histories for a particular user """
     path = odoo.tools.config.session_dir
@@ -57,18 +67,45 @@ def clear_session_history(u_sid, f_uid=False):
     return False
 
 
-def super_clear_all():
-    """ Clear all the user session histories """
+def super_clear_all(user_id=None):
+    """Clear session files. If user_id is given, only that user's sessions."""
     path = odoo.tools.config.session_dir
-    store = werkzeug.contrib.sessions.FilesystemSessionStore(
+    store = FilesystemSessionStore(
         path, session_class=odoo.http.OpenERPSession, renew_missing=True)
+
     for fname in os.listdir(store.path):
-        path = os.path.join(store.path, fname)
+        fpath = os.path.join(store.path, fname)
         try:
-            os.unlink(path)
-        except OSError:
-            pass
+            if user_id is None:
+                os.unlink(fpath)
+                continue
+
+            # load the session file and read its uid
+            with open(fpath, 'rb') as f:
+                session = store.session_class(store, f.read())
+
+            session_uid = session.get('uid')
+            if session_uid == user_id:
+                os.unlink(fpath)
+        except Exception:
+            # unreadable/corrupt/not a session file — skip it
+            _logger.debug("skipping session file %s", fpath, exc_info=True)
+            continue
+
     return True
+
+# def super_clear_all():
+#     """ Clear all the user session histories """
+#     path = odoo.tools.config.session_dir
+#     store = werkzeug.contrib.sessions.FilesystemSessionStore(
+#         path, session_class=odoo.http.OpenERPSession, renew_missing=True)
+#     for fname in os.listdir(store.path):
+#         path = os.path.join(store.path, fname)
+#         try:
+#             os.unlink(path)
+#         except OSError:
+#             pass
+#     return True
 
 
 class Session(main.Session):
@@ -86,13 +123,12 @@ class Session(main.Session):
         # user_id is already an int here
         user = request.env['res.users'].with_user(1).browse(user_id)
         if user.exists():
-            # clear session session file for the user
-            # session_cleared = super_clear_all()
-            # if session_cleared:
-                # clear user session
+            # clear session files for THIS user only
+            super_clear_all(user_id)
+            # clear the user's DB session record
             user._clear_session()
-        # request.session.logout(keep_db=True)
         return werkzeug.utils.redirect(redirect, 303)
+
     
     # @http.route('/clear_all_sessions', type='http', auth="none")
     # def logout_all(self, redirect='/web', f_uid=False):
