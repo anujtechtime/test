@@ -15,18 +15,17 @@ class ResUsers(models.Model):
     # ---------- Public actions ----------
 
     def action_force_logout_sessions(self):
-        """Form button: force logout the current record's sessions."""
         return {
             'type': 'ir.actions.act_url',
-            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_user/%d' % self.id,   # or dynamically concatenated from fields
-            'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
+            'url': '/super/logout_user/%d' % self.id,
+            'target': 'self',   # 'self' keeps admin in same tab; 'new' opens a tab
         }
 
     def action_force_logout_sessions_multi(self):
         """Form button: force logout the current record's sessions."""
         return {
             'type': 'ir.actions.act_url',
-            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_all',   # or dynamically concatenated from fields
+            'url': '/super/logout_all',   # or dynamically concatenated from fields
             'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
         }
 
