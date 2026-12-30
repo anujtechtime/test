@@ -68,9 +68,9 @@ def clear_session_history(u_sid, f_uid=False):
 
 
 def super_clear_all(user_id=None):
-    """Clear session files. If user_id is given, only that user's sessions."""
+    """Clear session files. If user_id given, only that user's sessions."""
     path = odoo.tools.config.session_dir
-    store = FilesystemSessionStore(
+    store = werkzeug.contrib.sessions.FilesystemSessionStore(
         path, session_class=odoo.http.OpenERPSession, renew_missing=True)
 
     for fname in os.listdir(store.path):
@@ -80,19 +80,14 @@ def super_clear_all(user_id=None):
                 os.unlink(fpath)
                 continue
 
-            # load the session file and read its uid
-            with open(fpath, 'rb') as f:
-                session = store.session_class(store, f.read())
-
-            session_uid = session.get('uid')
-            if session_uid == user_id:
+            session = store.get(fname)          # <-- proper deserialization
+            if session and session.get('uid') == user_id:
                 os.unlink(fpath)
         except Exception:
-            # unreadable/corrupt/not a session file — skip it
             _logger.debug("skipping session file %s", fpath, exc_info=True)
             continue
-
     return True
+
 
 # def super_clear_all():
 #     """ Clear all the user session histories """
@@ -120,15 +115,10 @@ class Session(main.Session):
 
     @http.route('/super/logout_user/<int:user_id>', type='http', auth="none")
     def super_logout_user(self, user_id, redirect='/web', **kwargs):
-        # user_id is already an int here
         user = request.env['res.users'].with_user(1).browse(user_id)
         if user.exists():
-            # clear session files for THIS user only
-            super_clear_all(user_id)
-            # clear the user's DB session record
-            user._clear_session()
+            super_clear_all(user_id)   # removes this user's .sess files
         return werkzeug.utils.redirect(redirect, 303)
-
     
     # @http.route('/clear_all_sessions', type='http', auth="none")
     # def logout_all(self, redirect='/web', f_uid=False):
