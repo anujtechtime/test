@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <template id="login_clear_session" name="Clear User Sessions" inherit_id="web.login">
+    <!-- <template id="login_clear_session" name="Clear User Sessions" inherit_id="web.login">
         <xpath expr="//p[hasclass('alert-danger')]" position="after">
             <t t-if="logout_all">
                 <div class="justify-content-between mt-2 d-flex small">
@@ -10,5 +10,5 @@
                 </div>
             </t>
         </xpath>
-    </template>
+    </template> -->
 </odoo>

@@ -18,7 +18,7 @@ class ResUsers(models.Model):
         """Form button: force logout the current record's sessions."""
         return {
             'type': 'ir.actions.act_url',
-            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_all',   # or dynamically concatenated from fields
+            'url': 'https://almaaqal-test.erp.techtime.me/super/logout_user/%d' % self.id,   # or dynamically concatenated from fields
             'target': 'new',                     # 'new' opens a new tab, 'self' replaces current page
         }
 
