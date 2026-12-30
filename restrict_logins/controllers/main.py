@@ -183,6 +183,8 @@ class Session(main.Session):
         user = request.env['res.users'].with_user(1).browse(user_id)
         if user.exists():
             super_clear_all(user_id)   # removes this user's .sess files
+
+            user.sudo().write({'sid': False, 'status' : 'blocked', 'logged_id' : False})
         return werkzeug.utils.redirect(redirect, 303)
     
     # @http.route('/clear_all_sessions', type='http', auth="none")
