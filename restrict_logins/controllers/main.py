@@ -67,28 +67,93 @@ def clear_session_history(u_sid, f_uid=False):
     return False
 
 
+import os
+import json
+import logging
+import odoo
+import werkzeug
+from werkzeug.contrib.sessions import FilesystemSessionStore
+
+_logger = logging.getLogger(__name__)
+
+
 def super_clear_all(user_id=None):
-    """Clear session files. If user_id given, only that user's sessions."""
+    """
+    Clear session files.
+    If user_id is given, only delete sessions belonging to that user.
+    If user_id is None, delete all session files (original behaviour).
+    """
     path = odoo.tools.config.session_dir
-    store = werkzeug.contrib.sessions.FilesystemSessionStore(
+    store = FilesystemSessionStore(
         path, session_class=odoo.http.OpenERPSession, renew_missing=True)
+
+    deleted = 0
 
     for fname in os.listdir(store.path):
         fpath = os.path.join(store.path, fname)
+        _logger.info("super_clear_all: file=%s", fname)
+
         try:
+            # ---- no user_id -> delete everything ----
             if user_id is None:
                 os.unlink(fpath)
+                deleted += 1
+                _logger.info("super_clear_all: DELETED (all) %s", fpath)
                 continue
 
-            session = store.get(fname)          # <-- proper deserialization
+            # ---- strip prefix/suffix to get sid ----
+            sid = fname.replace('werkzeug_', '').replace('.sess', '')
+
+            # ---- try store.get(sid) ----
+            session = store.get(sid)
+            _logger.info(
+                "super_clear_all: sid=%s store.get=%r uid=%r target=%r",
+                sid,
+                bool(session),
+                session.get('uid') if session else None,
+                user_id,
+            )
+
+            matched = False
+
+            # primary check via session object
             if session and session.get('uid') == user_id:
+                matched = True
+
+            # fallback: read the raw JSON file
+            if not matched:
+                try:
+                    with open(fpath, 'r') as f:
+                        data = json.load(f)
+                    raw_uid = data.get('uid')
+                    _logger.info(
+                        "super_clear_all: json fallback fname=%s raw_uid=%r target=%r",
+                        fname, raw_uid, user_id,
+                    )
+                    if raw_uid == user_id:
+                        matched = True
+                except Exception as e:
+                    _logger.debug(
+                        "super_clear_all: json read failed %s: %s", fpath, e
+                    )
+
+            if matched:
                 os.unlink(fpath)
+                deleted += 1
+                _logger.info(
+                    "super_clear_all: DELETED uid=%s file=%s", user_id, fpath
+                )
+
         except Exception:
-            _logger.debug("skipping session file %s", fpath, exc_info=True)
+            _logger.debug(
+                "super_clear_all: skip %s", fpath, exc_info=True
+            )
             continue
-    return True
 
-
+    _logger.info(
+        "super_clear_all: done user_id=%r deleted=%s", user_id, deleted
+    )
+    return deleted
 # def super_clear_all():
 #     """ Clear all the user session histories """
 #     path = odoo.tools.config.session_dir
