@@ -169,15 +169,7 @@ def super_clear_all(user_id=None):
 
 
 class Session(main.Session):
-    @http.route('/web/session/logout', type='http', auth="none")
-    def logout(self, redirect='/web'):
-        user = request.env['res.users'].with_user(1).search(
-            [('id', '=', request.session.uid)])
-        # clear user session
-        user._clear_session()
-        request.session.logout(keep_db=True)
-        return werkzeug.utils.redirect(redirect, 303)
-
+    
     @http.route('/super/logout_user/<int:user_id>', type='http', auth="none")
     def super_logout_user(self, user_id, redirect='/web', **kwargs):
         user = request.env['res.users'].with_user(1).browse(user_id)
